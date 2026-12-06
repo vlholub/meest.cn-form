@@ -29,6 +29,15 @@ main{padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:flex;fle
 .stat{background:var(--soft);border-radius:8px;padding:8px 10px}
 .stat b{display:block;font-size:15px}
 .stat span{font-size:11px;color:var(--hint)}
+.edit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.box{background:var(--soft);border-radius:8px;padding:6px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.box span{font-size:11px;color:var(--hint)}
+.box input{border:0;outline:none;background:transparent;color:var(--text);font:inherit;font-size:16px;font-weight:600;padding:2px 0;width:100%;min-width:0}
+.box input::placeholder{color:var(--text);opacity:.55;font-weight:600}
+.step{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.step button{width:36px;height:36px;border-radius:9px;border:0;background:var(--card);color:var(--link);font-size:20px;font-weight:600}
+.step b{font-size:16px}
+.total{display:flex;justify-content:space-between;align-items:center;font-size:15px;padding-top:4px;border-top:1px solid var(--line)}
 .seg{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px;padding:4px}
 .seg button{min-height:44px;border:0;border-radius:9px;background:transparent;color:var(--text);font:inherit;font-size:14px;padding:6px}
 .seg button.on{background:var(--accent);color:var(--accent-text);font-weight:600}
@@ -122,19 +131,64 @@ const A = Object.assign({warehouse:"gz"}, D.a || {});
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
 const rec = k => (D.r||{})[k];
 
+// Товари: [назва, варіант, к-сть, задекларовано ¥/шт, ціна зі скріна ¥/шт, задекларовано вручну (1/0)]
+const ITEMS = D.i.map(([title, variant, qty, declared, unit, manual]) =>
+  ({title, variant, qty, unit: unit ?? declared, manual: manual ? declared : null}));
+const ORIG = JSON.stringify({p: D.p, i: ITEMS.map(x => [x.qty, x.unit, x.manual])});
+let PAID = D.p;
+
+// Як у боті: сплачена сума ділиться між товарами пропорційно, ділиться на к-сть і округлюється вгору
+function declared(){
+  const sub = ITEMS.reduce((a, x) => a + x.unit * x.qty, 0);
+  return ITEMS.map(x => {
+    if (x.manual) return x.manual;
+    const share = PAID && sub ? PAID * x.unit * x.qty / sub : x.unit * x.qty;
+    return Math.ceil(Math.round(share / x.qty * 1e6) / 1e6);
+  });
+}
+const num = v => { const n = parseFloat(String(v).replace(",", ".")); return isFinite(n) && n > 0 ? n : null; };
+
 function header(){
   document.getElementById("orderNo").textContent = "Замовлення " + D.o;
   document.getElementById("track").textContent = (D.t ? `${D.c || "Трек"} · ${D.t}` : "Трек ще не надіслано");
-  document.getElementById("items").innerHTML = D.i.map(([title, variant, qty, price]) => `
-    <div class="title">${esc(title)}</div>
-    ${variant ? `<div class="small">${esc(variant)}</div>` : ""}
-    <div class="grid3">
-      <div class="stat"><span>Кількість</span><b>${qty} шт</b></div>
-      <div class="stat"><span>За одиницю</span><b>¥${price}</b></div>
-      <div class="stat"><span>Разом</span><b>¥${price*qty}</b></div>
-    </div>`).join("") + (D.i.length > 1 ? `<div class="small">Усього: ¥${D.s}</div>` : "");
+  const box = document.getElementById("items");
+  box.innerHTML = ITEMS.map((x, n) => `
+    <div class="title">${ITEMS.length > 1 ? (n+1) + ". " : ""}${esc(x.title)}</div>
+    ${x.variant ? `<div class="small">${esc(x.variant)}</div>` : ""}
+    <div class="edit">
+      <div class="box"><span>Кількість</span><div class="step">
+        <button type="button" data-n="${n}" data-d="-1" aria-label="Менше">−</button><b id="q${n}">${x.qty} шт</b>
+        <button type="button" data-n="${n}" data-d="1" aria-label="Більше">+</button></div></div>
+      <label class="box"><span>Ціна зі скріна, ¥/шт</span>
+        <input inputmode="decimal" data-f="unit" data-n="${n}" value="${x.unit}"></label>
+      <label class="box" style="grid-column:1/-1"><span>Задекларувати, ¥/шт · порожньо = авто (округлення вгору)</span>
+        <input inputmode="numeric" data-f="manual" data-n="${n}" value="${x.manual ?? ""}" placeholder=""></label>
+    </div>`).join("") + `
+    <label class="box"><span>Сплачено (Paid), ¥</span><input inputmode="decimal" id="paid" value="${PAID ?? ""}"></label>
+    <div class="total"><span>Декларуємо разом</span><b id="sum"></b></div>`;
+  box.querySelectorAll(".step button").forEach(b => b.onclick = () => {
+    const x = ITEMS[b.dataset.n]; x.qty = Math.max(1, Math.min(999, x.qty + +b.dataset.d)); haptic(); totals();
+  });
+  box.querySelectorAll("input[data-f]").forEach(i => i.oninput = () => {
+    const x = ITEMS[i.dataset.n];
+    if (i.dataset.f === "unit") { const v = num(i.value); if (v) x.unit = v; }
+    else { const v = num(i.value); x.manual = v ? Math.ceil(v) : null; }
+    totals();
+  });
+  document.getElementById("paid").oninput = e => { PAID = num(e.target.value); totals(); };
   document.getElementById("hints").innerHTML = (D.h||[]).length
     ? `<span class="small" style="font-size:12px">На скріні:</span>` + D.h.map(h=>`<span class="chip">${esc(h)}</span>`).join("") : "";
+  totals();
+}
+
+function totals(){
+  const dec = declared();
+  ITEMS.forEach((x, n) => {
+    document.getElementById("q"+n).textContent = x.qty + " шт";
+    const inp = document.querySelector(`input[data-f=manual][data-n="${n}"]`);
+    inp.placeholder = `${dec[n]} (авто)`;
+  });
+  document.getElementById("sum").textContent = "¥" + dec.reduce((a, d, n) => a + d * ITEMS[n].qty, 0);
 }
 
 function render(){
@@ -192,8 +246,19 @@ function code(){
   }).join("");
 }
 
+// Зміни к-сті й цін: P<сплачено, фені>, Q<№><к-сть>, U<№><ціна, фені>, D<№><¥/шт вручну, 0 = авто>; числа в base36
+function changes(){
+  if (JSON.stringify({p: PAID, i: ITEMS.map(x => [x.qty, x.unit, x.manual])}) === ORIG) return "";
+  const b36 = v => Math.round(v).toString(36);
+  let out = "_" + (PAID ? "P" + b36(PAID * 100) : "");
+  ITEMS.forEach((x, n) => { out += `Q${n}${b36(x.qty)}U${n}${b36(x.unit * 100)}D${n}${b36(x.manual || 0)}`; });
+  return out;
+}
+
 function save(){
-  const link = `https://t.me/${D.b}?start=${code()}`;
+  const c = code() + changes();
+  if (c.length > 64){ alert("Забагато змін для одного разу — збережи частину, решту внеси повторно."); return; }
+  const link = `https://t.me/${D.b}?start=${c}`;
   if (tg && tg.openTelegramLink && tg.platform !== "unknown"){ tg.openTelegramLink(link); setTimeout(() => tg.close(), 400); }
   else { console.log("link", link); alert("Поза Telegram: " + link); }
 }
