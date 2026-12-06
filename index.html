@@ -29,7 +29,7 @@ main{padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:flex;fle
 .stat{background:var(--soft);border-radius:8px;padding:8px 10px}
 .stat b{display:block;font-size:15px}
 .stat span{font-size:11px;color:var(--hint)}
-.edit{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.stack{display:flex;flex-direction:column;gap:8px}
 .box{background:var(--soft);border-radius:8px;padding:6px 10px;display:flex;flex-direction:column;gap:2px;min-width:0}
 .box span{font-size:11px;color:var(--hint)}
 .box input{border:0;outline:none;background:transparent;color:var(--text);font:inherit;font-size:16px;font-weight:600;padding:2px 0;width:100%;min-width:0}
@@ -159,25 +159,16 @@ function header(){
   box.innerHTML = ITEMS.map((x, n) => `
     <div class="title">${ITEMS.length > 1 ? (n+1) + ". " : ""}${esc(x.title)}</div>
     ${x.variant ? `<div class="small">${esc(x.variant)}</div>` : ""}
-    <div class="edit">
+    <div class="stack">
       <div class="box"><span>Кількість</span><div class="step">
         <button type="button" data-n="${n}" data-d="-1" aria-label="Менше">−</button><b id="q${n}">${x.qty} шт</b>
         <button type="button" data-n="${n}" data-d="1" aria-label="Більше">+</button></div></div>
-      <label class="box"><span>Ціна зі скріна, ¥/шт</span>
-        <input inputmode="decimal" data-f="unit" data-n="${n}" value="${x.unit}"></label>
-      <label class="box" style="grid-column:1/-1"><span>Задекларувати, ¥/шт · порожньо = авто (округлення вгору)</span>
-        <input inputmode="numeric" data-f="manual" data-n="${n}" value="${x.manual ?? ""}" placeholder=""></label>
+      <div class="box"><span>За одиницю · авто (сплачено ÷ кількість, вгору до ¥1)</span><b id="u${n}" style="font-size:16px;padding:6px 0"></b></div>
     </div>`).join("") + `
-    <label class="box"><span>Сплачено (Paid), ¥</span><input inputmode="decimal" id="paid" value="${PAID ?? ""}"></label>
+    <label class="box"><span>Сплачено, ¥</span><input inputmode="decimal" id="paid" value="${PAID ?? ""}"></label>
     <div class="total"><span>Декларуємо разом</span><b id="sum"></b></div>`;
   box.querySelectorAll(".step button").forEach(b => b.onclick = () => {
     const x = ITEMS[b.dataset.n]; x.qty = Math.max(1, Math.min(999, x.qty + +b.dataset.d)); haptic(); totals();
-  });
-  box.querySelectorAll("input[data-f]").forEach(i => i.oninput = () => {
-    const x = ITEMS[i.dataset.n];
-    if (i.dataset.f === "unit") { const v = num(i.value); if (v) x.unit = v; }
-    else { const v = num(i.value); x.manual = v ? Math.ceil(v) : null; }
-    totals();
   });
   document.getElementById("paid").oninput = e => { PAID = num(e.target.value); totals(); };
   document.getElementById("hints").innerHTML = (D.h||[]).length
@@ -186,11 +177,11 @@ function header(){
 }
 
 function totals(){
+  ITEMS.forEach(x => { x.manual = null; });  // ціна завжди рахується зі сплаченої суми
   const dec = declared();
   ITEMS.forEach((x, n) => {
     document.getElementById("q"+n).textContent = x.qty + " шт";
-    const inp = document.querySelector(`input[data-f=manual][data-n="${n}"]`);
-    inp.placeholder = `${dec[n]} (авто)`;
+    document.getElementById("u"+n).textContent = "¥" + dec[n];
   });
   document.getElementById("sum").textContent = "¥" + dec.reduce((a, d, n) => a + d * ITEMS[n].qty, 0);
 }
@@ -265,7 +256,7 @@ function changes(){
   if (JSON.stringify({p: PAID, i: ITEMS.map(x => [x.qty, x.unit, x.manual])}) === ORIG) return "";
   const b36 = v => Math.round(v).toString(36);
   let out = "_" + (PAID ? "P" + b36(PAID * 100) : "");
-  ITEMS.forEach((x, n) => { out += `Q${n}${b36(x.qty)}U${n}${b36(x.unit * 100)}D${n}${b36(x.manual || 0)}`; });
+  ITEMS.forEach((x, n) => { out += `Q${n}${b36(x.qty)}D${n}0`; });
   return out;
 }
 
