@@ -82,9 +82,6 @@ main{padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:flex;fle
     <div class="why" data-why="brand"></div>
     <div class="chips" id="hints"></div></section>
 
-  <section><div class="cap">Коментар і документи</div>
-    <div class="card" id="texts"></div></section>
-
   <section><div class="cap">Перевірка і послуги</div>
     <div class="card" id="services"></div></section>
 
@@ -105,7 +102,7 @@ const SERVICES = [
   ["detail_check","Детальна перевірка + фотозвіт","від $1.5 / шт"],
   ["reinforced","Підсилена упаковка","безкоштовно"],
   ["keep_brand_pack","Залишити фірмову упаковку","безкоштовно"],
-  ["keep_courier_box","Залишити кур'єрську коробку","лише з фірмовою упаковкою"],
+  ["keep_courier_box","Залишити кур'єрську коробку","безкоштовно"],
   ["consolidate","Об'єднання / зберігання","$0.2 / кг"],
 ];
 const NOT_FOR_NOW = ["std_check","detail_check","consolidate"];
@@ -127,7 +124,7 @@ const rec = k => (D.r||{})[k];
 
 function header(){
   document.getElementById("orderNo").textContent = "Замовлення " + D.o;
-  document.getElementById("track").textContent = D.t ? `${D.c || "Трек"} · ${D.t}` : "Трек ще не надіслано";
+  document.getElementById("track").textContent = (D.t ? `${D.c || "Трек"} · ${D.t}` : "Трек ще не надіслано");
   document.getElementById("items").innerHTML = D.i.map(([title, variant, qty, price]) => `
     <div class="title">${esc(title)}</div>
     ${variant ? `<div class="small">${esc(variant)}</div>` : ""}
@@ -163,7 +160,7 @@ function render(){
     const disabled = k==="keep_courier_box" && A.keep_brand_pack!=="1";
     const r = rec(k);
     return `<label class="row ${disabled?"off":""}"><span class="grow"><span>${l}</span>
-      <span class="small" style="font-size:12px">${sub}${r&&r[0]==="1" ? " · ⭐ " + esc(r[1]) : ""}</span></span>
+      <span class="small" style="font-size:12px">${disabled ? "Спершу ввімкни «Залишити фірмову упаковку» — так вимагає meest" : sub}${r&&r[0]==="1" ? " · ⭐ " + esc(r[1]) : ""}</span></span>
       <span class="switch"><input type="checkbox" data-k="${k}" ${A[k]==="1"?"checked":""} ${disabled?"disabled":""}><i></i></span></label>`;
   }).join("");
   svc.querySelectorAll("input").forEach(i => i.onchange = () => {
@@ -179,33 +176,26 @@ function render(){
   setSave(!missing.length);
 }
 
-function texts(){
-  const fields = [["comment","Персональний коментар"]].concat(D.i.map((_,n)=>[`docs${n+1}`, "Посилання на документи" + (D.i.length>1?` (товар ${n+1})`:"")]));
-  const box = document.getElementById("texts");
-  box.innerHTML = fields.map(([k,l]) => `<label class="field"><span class="small" style="font-size:12px">${l}</span>
-    <input data-k="${k}" placeholder="Необов'язково" value="${esc(A[k] && A[k]!=="skip" ? A[k] : "")}" maxlength="500"></label>`).join("");
-  box.querySelectorAll("input").forEach(i => i.oninput = () => { A[i.dataset.k] = i.value.trim(); });
-}
-
 function haptic(){ try{ tg.HapticFeedback.selectionChanged(); }catch(e){} }
 
-function payload(){
-  const out = {o: D.o, a: {}};
-  for (const k of Object.keys(REQUIRED)) out.a[k] = A[k];
-  for (const [k] of SERVICES){
-    if (A.mode==="now" && NOT_FOR_NOW.includes(k)) continue;
-    if (k==="keep_courier_box" && A.keep_brand_pack!=="1") continue;
-    out.a[k] = A[k]==="1" ? "1" : "0";
-  }
-  out.a.comment = A.comment ? A.comment : "skip";
-  D.i.forEach((_,n) => { const k=`docs${n+1}`; out.a[k] = A[k] ? A[k] : "skip"; });
-  return out;
+// Відповіді повертаються боту через посилання t.me/<бот>?start=<код> (до 64 символів):
+// f<номер замовлення>_<10 символів: склад, режим, тип, бренд, 6 послуг; x — не стосується>
+const CODE_KEYS = ["warehouse","mode","danger","brand","std_check","detail_check","reinforced","keep_brand_pack","keep_courier_box","consolidate"];
+function code(){
+  return "f" + D.o + "_" + CODE_KEYS.map(k => {
+    if (k==="warehouse") return "g";
+    if (k==="mode") return A.mode==="now" ? "n" : "l";
+    if (k==="danger" || k==="brand") return A[k];
+    if (A.mode==="now" && NOT_FOR_NOW.includes(k)) return "x";
+    if (k==="keep_courier_box" && A.keep_brand_pack!=="1") return "x";
+    return A[k]==="1" ? "1" : "0";
+  }).join("");
 }
 
 function save(){
-  const data = JSON.stringify(payload());
-  if (tg && tg.initData !== undefined && tg.sendData){ tg.sendData(data); }   // бот отримає й закриє форму
-  else { console.log("sendData", data); alert("Поза Telegram: " + data); }
+  const link = `https://t.me/${D.b}?start=${code()}`;
+  if (tg && tg.openTelegramLink && tg.platform !== "unknown"){ tg.openTelegramLink(link); setTimeout(() => tg.close(), 400); }
+  else { console.log("link", link); alert("Поза Telegram: " + link); }
 }
 
 function setSave(ok){
@@ -221,7 +211,7 @@ function setSave(ok){
 
 if (tg){ tg.ready(); tg.expand(); tg.MainButton.onClick(save); }
 document.getElementById("fallback").onclick = save;
-header(); texts(); render();
+header(); render();
 </script>
 </body>
 </html>
