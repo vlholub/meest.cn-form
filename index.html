@@ -131,7 +131,10 @@ function readData(){
   }catch(e){ return null; }
 }
 const D = readData() || {o:"—",c:"",t:"",i:[],p:null,s:0,h:[],r:{},a:{}};
-const A = Object.assign({warehouse:"gz"}, D.a || {});
+// За замовчуванням: відправити пізніше, прості товари, без бренду.
+// Якщо бот бачить ознаки іншого (павербанк, відомий бренд) — підставляє його рекомендацію.
+const REC0 = k => ((D.r||{})[k]||[])[0];
+const A = Object.assign({warehouse:"gz", mode:"later", danger: REC0("danger") || "0", brand: REC0("brand") || "0"}, D.a || {});
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
 const rec = k => (D.r||{})[k];
 
