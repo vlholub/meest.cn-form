@@ -91,6 +91,10 @@ main{padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:flex;fle
     <div class="why" data-why="brand"></div>
     <div class="chips" id="hints"></div></section>
 
+  <section><div class="cap">Персональний коментар</div>
+    <div class="card" id="texts"></div>
+    <div class="why">Якщо щось заповниш — після «Зберегти» відкриється чат із готовим повідомленням, натисни «Надіслати».</div></section>
+
   <section><div class="cap">Перевірка і послуги</div>
     <div class="card" id="services"></div></section>
 
@@ -230,6 +234,16 @@ function render(){
   setSave(!missing.length);
 }
 
+const TEXT_FIELDS = [["comment","Коментар","Персональний коментар"]].concat(
+  D.i.map((_, n) => [`docs${n+1}`, "Документи" + (D.i.length > 1 ? ` (товар ${n+1})` : ""),
+                     "Посилання на документи" + (D.i.length > 1 ? ` (товар ${n+1})` : "")]));
+function texts(){
+  const box = document.getElementById("texts");
+  box.innerHTML = TEXT_FIELDS.map(([k,,l]) => `<label class="field"><span class="small" style="font-size:12px">${l}</span>
+    <input data-k="${k}" placeholder="Необов'язково" value="${esc(A[k] && A[k]!=="skip" ? A[k] : "")}" maxlength="500"></label>`).join("");
+  box.querySelectorAll("input").forEach(i => i.oninput = () => { A[i.dataset.k] = i.value.trim(); });
+}
+
 function haptic(){ try{ tg.HapticFeedback.selectionChanged(); }catch(e){} }
 
 // Відповіді повертаються боту через посилання t.me/<бот>?start=<код> (до 64 символів):
@@ -257,8 +271,13 @@ function changes(){
 
 function save(){
   const c = code() + changes();
-  if (c.length > 64){ alert("Забагато змін для одного разу — збережи частину, решту внеси повторно."); return; }
-  const link = `https://t.me/${D.b}?start=${c}`;
+  const filled = TEXT_FIELDS.filter(([k]) => A[k] && A[k] !== "skip");
+  // Без тексту — коротке посилання; з текстом — чернетка в чаті, яку треба надіслати
+  const link = filled.length
+    ? `https://t.me/${D.b}?text=` + encodeURIComponent(["📋 Оформлення " + c]
+        .concat(filled.map(([k, label]) => `${label}: ${A[k].replace(/\s+/g, " ")}`)).join("\n"))
+    : c.length <= 64 ? `https://t.me/${D.b}?start=${c}`
+    : `https://t.me/${D.b}?text=` + encodeURIComponent("📋 Оформлення " + c);  // багато змін — теж чернеткою
   if (tg && tg.openTelegramLink && tg.platform !== "unknown"){ tg.openTelegramLink(link); setTimeout(() => tg.close(), 400); }
   else { console.log("link", link); alert("Поза Telegram: " + link); }
 }
@@ -276,7 +295,7 @@ function setSave(ok){
 
 if (tg){ tg.ready(); tg.expand(); tg.MainButton.onClick(save); }
 document.getElementById("fallback").onclick = save;
-header(); render();
+header(); texts(); render();
 </script>
 </body>
 </html>
