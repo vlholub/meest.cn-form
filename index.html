@@ -62,6 +62,17 @@ main{padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:flex;fle
 .off{opacity:.45}
 .warn{background:#FFF6E5;color:#6B4400;border-radius:12px;padding:12px 16px;font-size:13px}
 .hidden{display:none}
+.pick{cursor:pointer}
+.pick .grow b{font-weight:400}
+.pick.on{background:color-mix(in srgb,var(--accent) 12%,var(--card))}
+.mark{background:color-mix(in srgb,#F5C542 45%,transparent);border-radius:3px}
+.letter{position:sticky;top:0;z-index:1;background:var(--soft);font-size:13px;font-weight:600;color:var(--hint);padding:4px 16px}
+.search{display:flex;align-items:center;gap:8px;margin:0 12px;padding:8px 10px;background:var(--soft);border-radius:10px}
+.search input{border:0;outline:none;background:transparent;color:var(--text);font:inherit;font-size:16px;flex:1;min-width:0}
+.linkbtn{border:0;background:transparent;color:var(--link);font:inherit;font-size:14px;padding:4px 0;cursor:pointer}
+.tag{font-size:11px;border-radius:5px;padding:1px 6px;white-space:nowrap}
+.tag.d{background:#FDE7E7;color:#9B1C1C}
+.tag.b{background:#FFF1D6;color:#9A5B00}
 #fallback{display:none;width:100%;height:50px;border:0;border-radius:12px;background:var(--accent);color:var(--accent-text);font:inherit;font-size:16px;font-weight:600}
 #fallback:disabled{opacity:.45}
 </style>
@@ -76,6 +87,9 @@ main{padding:16px 16px calc(24px + env(safe-area-inset-bottom));display:flex;fle
     <div id="items" style="display:flex;flex-direction:column;gap:10px"></div>
     <div class="small" id="track"></div>
   </div></div>
+
+  <section><div class="cap">Категорія в meest · обов'язково</div>
+    <div id="cats" style="display:flex;flex-direction:column;gap:10px"></div></section>
 
   <section><div class="cap">Після прибуття на склад</div>
     <div class="card seg" data-q="mode"></div></section>
@@ -136,7 +150,7 @@ const D = readData() || {o:"—",c:"",t:"",i:[],p:null,s:0,h:[],r:{},a:{}};
 const REC0 = k => ((D.r||{})[k]||[])[0];
 const A = Object.assign({warehouse:"gz", mode:"later", danger: REC0("danger") || "0", brand: REC0("brand") || "0"}, D.a || {});
 const esc = s => String(s ?? "").replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"})[c]);
-const rec = k => (D.r||{})[k];
+const rec = k => (k === "danger" && CAT_REC) || (D.r||{})[k];
 
 // Товари: [назва, варіант, к-сть, задекларовано ¥/шт, ціна зі скріна ¥/шт, задекларовано вручну (1/0)]
 const ITEMS = D.i.map(([title, variant, qty, declared, unit, manual]) =>
@@ -187,6 +201,7 @@ function totals(){
     document.getElementById("u"+n).textContent = "¥" + dec[n];
   });
   document.getElementById("sum").textContent = "¥" + dec.reduce((a, d, n) => a + d * ITEMS[n].qty, 0);
+  if (CAT && OPEN < 0) cats();  // попередження про мінімальну ціну залежить від ціни за одиницю
 }
 
 function render(){
@@ -222,6 +237,8 @@ function render(){
   });
 
   const missing = Object.keys(REQUIRED).filter(k => A[k]===undefined).map(k => REQUIRED[k]);
+  if (!CAT) missing.unshift("категорія (довідник ще не завантажився)");
+  else SEL.forEach((i, n) => { if (i < 0) missing.unshift("категорія" + (ITEMS.length > 1 ? ` (товар ${n+1})` : "")); });
   const warn = document.getElementById("missing");
   warn.classList.toggle("hidden", !missing.length);
   warn.innerHTML = missing.length ? `Не заповнено: <b>${missing.join(", ")}</b>. «Зберегти» стане активною, коли відповіси.` : "";
@@ -238,7 +255,131 @@ function texts(){
   box.querySelectorAll("input").forEach(i => i.oninput = () => { A[i.dataset.k] = i.value.trim(); });
 }
 
+
+// ---------- Категорія з довідника meest (miniapp/categories.json) ----------
+// Файл: {v: версія, c: [[назва, мінімум $, позначка 0/1/2]]}. Бот передає вибране раніше: D.k (номери), D.kv (версія), D.x (курс ¥ за $1)
+let CAT = null, CAT_V = "", CAT_ERR = false, CAT_REC = null, AUTO_DANGER = false;
+const SEL = ITEMS.map((_, n) => -1);
+let OPEN = -1, QUERY = "", RESULTS = [], SHOWN = 0;
+const BATCH = 80;
+const FLAG = {1: ["d", "небезпечний"], 2: ["b", "з батареєю"]};
+
+async function loadCats(){
+  CAT_ERR = false; cats();
+  try{
+    const r = await fetch("categories.json", {cache: "no-cache"});
+    const data = await r.json();
+    CAT_V = data.v;
+    CAT = data.c.map(([n, m, f]) => ({n, m, f, low: n.toLowerCase()}));
+    if (D.kv === CAT_V) (D.k || []).forEach((i, n) => { if (n < SEL.length && i >= 0 && i < CAT.length) SEL[n] = i; });
+  }catch(e){ CAT_ERR = true; }
+  OPEN = SEL.indexOf(-1);
+  applyDanger(); cats(); render();
+}
+
+const usd = n => D.x ? declared()[n] / D.x : null;
+
+function catCard(n){
+  const x = ITEMS[n], c = SEL[n] >= 0 ? CAT[SEL[n]] : null;
+  const head = ITEMS.length > 1 ? `<div class="small" style="padding:10px 16px 0">${n+1}. ${esc(x.title)}</div>` : "";
+  let chosen;
+  if (c){
+    const tag = FLAG[c.f] ? ` <span class="tag ${FLAG[c.f][0]}">${FLAG[c.f][1]}</span>` : "";
+    const u = usd(n);
+    const low = u !== null && c.m > 0 && u < c.m
+      ? `<div class="warn" style="margin:0 12px 12px">⚠️ Мінімум meest для цієї категорії <b>$${c.m}</b> (≈ ¥${Math.ceil(c.m * D.x)}) за одиницю, а в тебе ¥${declared()[n]} (≈ $${u.toFixed(2)}). meest може не прийняти — підніми ціну або обери іншу категорію.</div>` : "";
+    chosen = `<div class="row"><span class="grow"><span>📂 ${esc(c.n)}${tag}</span>
+      ${c.m > 0 ? `<span class="small" style="font-size:12px">мінімум $${c.m}${D.x ? " ≈ ¥" + Math.ceil(c.m * D.x) : ""} за одиницю</span>` : ""}</span>
+      ${OPEN === n ? "" : `<button class="linkbtn" type="button" data-open="${n}">Змінити</button>`}</div>${low}`;
+  } else {
+    chosen = `<div class="row" ${OPEN === n ? "" : `data-open="${n}" style="cursor:pointer"`}><span class="grow" style="color:#9A5B00">Не вибрано</span>
+      ${OPEN === n ? "" : `<span class="linkbtn">Обрати</span>`}</div>`;
+  }
+  if (OPEN !== n) return `<div class="card ${c ? "" : "need"}">${head}${chosen}</div>`;
+  return `<div class="card ${c ? "" : "need"}">${head}${chosen}
+    <div class="search"><span aria-hidden="true">🔎</span><input id="q" type="search" enterkeyhint="search" autocomplete="off"
+      placeholder="Слово українською, напр. чохол" value="${esc(QUERY)}"></div>
+    <div class="small" id="cnt" style="padding:8px 16px 4px"></div>
+    <div id="list"></div><div id="more" style="height:1px"></div>
+    ${c ? `<div style="padding:8px 16px 12px"><button class="linkbtn" type="button" data-close="1">Готово</button></div>` : ""}</div>`;
+}
+
+function cats(){
+  const box = document.getElementById("cats");
+  if (CAT_ERR){
+    box.innerHTML = `<div class="card need"><div class="pad"><span>Не вдалося завантажити довідник категорій.</span>
+      <button class="linkbtn" type="button" id="retry" style="text-align:left">Спробувати ще раз</button></div></div>`;
+    document.getElementById("retry").onclick = loadCats; return;
+  }
+  if (!CAT){ box.innerHTML = `<div class="card"><div class="pad small">Завантажую довідник meest…</div></div>`; return; }
+  box.innerHTML = ITEMS.map((_, n) => catCard(n)).join("");
+  box.querySelectorAll("[data-open]").forEach(b => b.onclick = () => { OPEN = +b.dataset.open; QUERY = ""; cats(); });
+  box.querySelectorAll("[data-close]").forEach(b => b.onclick = () => { OPEN = -1; cats(); });
+  const q = document.getElementById("q");
+  if (q){ q.oninput = () => { QUERY = q.value; search(); }; search(); }
+}
+
+function search(){
+  const words = QUERY.toLowerCase().split(/\s+/).filter(Boolean);
+  RESULTS = [];
+  CAT.forEach((c, i) => { if (words.every(w => c.low.includes(w))) RESULTS.push(i); });
+  document.getElementById("cnt").textContent = words.length
+    ? (RESULTS.length ? `Знайдено: ${RESULTS.length}` : "Нічого не знайдено. Спробуй інше слово або частину слова.")
+    : `Усі категорії: ${RESULTS.length} · або введи слово для пошуку`;
+  document.getElementById("list").innerHTML = ""; SHOWN = 0; more();
+}
+
+function more(){
+  const list = document.getElementById("list");
+  if (!list || SHOWN >= RESULTS.length) return;
+  const words = QUERY.toLowerCase().split(/\s+/).filter(Boolean), grouped = !words.length;
+  let html = "", prev = SHOWN ? CAT[RESULTS[SHOWN-1]].n[0].toUpperCase() : "";
+  RESULTS.slice(SHOWN, SHOWN + BATCH).forEach(i => {
+    const c = CAT[i], first = c.n[0].toUpperCase();
+    if (grouped && first !== prev){ html += `<div class="letter">${esc(first)}</div>`; prev = first; }
+    let name = esc(c.n);
+    if (words[0]){ const at = c.low.indexOf(words[0]);
+      name = esc(c.n.slice(0, at)) + `<span class="mark">${esc(c.n.slice(at, at + words[0].length))}</span>` + esc(c.n.slice(at + words[0].length)); }
+    const tag = FLAG[c.f] ? ` <span class="tag ${FLAG[c.f][0]}">${FLAG[c.f][1]}</span>` : "";
+    html += `<div class="row pick ${SEL[OPEN]===i?"on":""}" data-i="${i}"><span class="grow"><b>${name}</b></span>${tag}
+      ${c.m > 0 ? `<span class="small" style="font-size:12px;white-space:nowrap">від $${c.m}</span>` : ""}</div>`;
+  });
+  SHOWN = Math.min(RESULTS.length, SHOWN + BATCH);
+  list.insertAdjacentHTML("beforeend", html);
+  list.querySelectorAll(".pick:not([data-b])").forEach(r => { r.dataset.b = 1; r.onclick = () => choose(+r.dataset.i); });
+  requestAnimationFrame(nearEnd);
+}
+
+function choose(i){
+  const n = OPEN; SEL[n] = i; haptic();
+  OPEN = SEL.indexOf(-1); QUERY = "";
+  applyDanger(); cats(); render();
+  const cards = document.getElementById("cats").children;
+  (cards[OPEN >= 0 ? OPEN : n] || cards[0]).scrollIntoView({block: "start", behavior: "smooth"});
+}
+
+// Якщо meest вважає категорію небезпечною або з батареєю — тип товару ставимо за нею (⭐ з поясненням)
+function applyDanger(){
+  let best = null;
+  SEL.forEach(i => { if (i >= 0 && CAT[i].f && (!best || CAT[i].f > best.f)) best = CAT[i]; });
+  if (best){
+    CAT_REC = [String(best.f), `категорія «${best.n}» у meest — ${FLAG[best.f][1]}`];
+    A.danger = CAT_REC[0]; AUTO_DANGER = true;
+  } else {
+    CAT_REC = null;
+    if (AUTO_DANGER){ A.danger = REC0("danger") || "0"; AUTO_DANGER = false; }
+  }
+}
+
+// Довгий список підвантажується порціями під час гортання
+function nearEnd(){ const m = document.getElementById("more");
+  if (m && m.getBoundingClientRect().top < innerHeight + 800) more(); }
+addEventListener("scroll", nearEnd, {passive: true});
+
 function haptic(){ try{ tg.HapticFeedback.selectionChanged(); }catch(e){} }
+
+// Категорії: _K<версія довідника><-номер у списку, base36> для кожного товару
+const catCode = () => "_K" + CAT_V + SEL.map(i => "-" + i.toString(36)).join("");
 
 // Відповіді повертаються боту через посилання t.me/<бот>?start=<код> (до 64 символів):
 // f<номер замовлення>_<10 символів: склад, режим, тип, бренд, 6 послуг; x — не стосується>
@@ -264,7 +405,7 @@ function changes(){
 }
 
 function save(){
-  const c = code() + changes();
+  const c = code() + changes() + catCode();
   const filled = TEXT_FIELDS.filter(([k]) => A[k] && A[k] !== "skip");
   // Без тексту — коротке посилання; з текстом — чернетка в чаті, яку треба надіслати
   const link = filled.length
@@ -289,7 +430,7 @@ function setSave(ok){
 
 if (tg){ tg.ready(); tg.expand(); tg.MainButton.onClick(save); }
 document.getElementById("fallback").onclick = save;
-header(); texts(); render();
+header(); texts(); render(); loadCats();
 </script>
 </body>
 </html>
