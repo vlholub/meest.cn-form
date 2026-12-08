@@ -298,7 +298,7 @@ function catCard(n){
   if (OPEN !== n) return `<div class="card ${c ? "" : "need"}">${head}${chosen}</div>`;
   return `<div class="card ${c ? "" : "need"}">${head}${chosen}
     <div class="search"><span aria-hidden="true">🔎</span><input id="q" type="search" enterkeyhint="search" autocomplete="off"
-      placeholder="Слово українською, напр. чохол" value="${esc(QUERY)}"></div>
+      placeholder="Напр. чохол, скребок, сумка" value="${esc(QUERY)}"></div>
     <div class="small" id="cnt" style="padding:8px 16px 4px"></div>
     <div id="list"></div><div id="more" style="height:1px"></div>
     ${c ? `<div style="padding:8px 16px 12px"><button class="linkbtn" type="button" data-close="1">Готово</button></div>` : ""}</div>`;
@@ -319,13 +319,15 @@ function cats(){
   if (q){ q.oninput = () => { QUERY = q.value; search(); }; search(); }
 }
 
+const MIN_CHARS = 2;  // список з'являється лише після введення слова
 function search(){
   const words = QUERY.toLowerCase().split(/\s+/).filter(Boolean);
+  const typed = QUERY.replace(/\s+/g, "").length;
   RESULTS = [];
-  CAT.forEach((c, i) => { if (words.every(w => c.low.includes(w))) RESULTS.push(i); });
-  document.getElementById("cnt").textContent = words.length
+  if (typed >= MIN_CHARS) CAT.forEach((c, i) => { if (words.every(w => c.low.includes(w))) RESULTS.push(i); });
+  document.getElementById("cnt").textContent = typed >= MIN_CHARS
     ? (RESULTS.length ? `Знайдено: ${RESULTS.length}` : "Нічого не знайдено. Спробуй інше слово або частину слова.")
-    : `Усі категорії: ${RESULTS.length} · або введи слово для пошуку`;
+    : typed ? "Ще одну літеру…" : `Почни вводити назву — шукаю серед ${CAT.length} категорій meest`;
   document.getElementById("list").innerHTML = ""; SHOWN = 0; more();
 }
 
